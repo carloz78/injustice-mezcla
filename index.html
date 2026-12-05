@@ -156,7 +156,12 @@
         <p class="hint">"Antes" suena al mismo volumen que el master, para que compares la mezcla y no el volumen. Tecla A para cambiar.</p>
       </div>
       <div class="downloads">
-        <button type="button" class="primary big" id="dlAll">Descargar todo (.zip)</button>
+        <div class="dl-row">
+          <button type="button" class="primary big" id="dlStems">Descargar stems (.zip)</button>
+          <button type="button" class="primary big alt" id="dlMaster">Descargar master (.wav)</button>
+          <button type="button" class="ghost big" id="dlAll">Todo junto (.zip)</button>
+        </div>
+        <p class="dl-hint">Los stems ya vienen mezclados y sumados dan exactamente la mezcla: los puedes abrir en FL Studio o en tu DAW y seguir moviéndolos.</p>
         <div class="files" id="dlFiles"></div>
       </div>
       <details class="what" open>

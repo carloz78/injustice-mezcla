@@ -5,8 +5,8 @@ const $ = (id) => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let current = null;   // pantalla visible
 const SCREENS = ['inicio', 'genero', 'pistas', 'referencia', 'efectos', 'mezclar'];
-// interruptores para pruebas: ?apagar=choques,partes,eq,comp,voz,master (o ?apagar=todo para oír el motor de antes)
-const OPTS = (() => { const o = { choques: true, partes: true, eq: true, comp: true, voz: true, master: true }; const q = new URLSearchParams(location.search).get('apagar'); if (q) for (const k of q.split(',')) { if (k.trim() === 'todo') for (const x in o) o[x] = false; else if (k.trim() in o) o[k.trim()] = false; } return o; })();
+// interruptores para pruebas: ?apagar=choques,partes,eq,comp,voz,master,bateria,balance (o ?apagar=todo para oír el motor de antes)
+const OPTS = (() => { const o = { choques: true, partes: true, eq: true, comp: true, voz: true, master: true, bateria: true, balance: true }; const q = new URLSearchParams(location.search).get('apagar'); if (q) for (const k of q.split(',')) { if (k.trim() === 'todo') for (const x in o) o[x] = false; else if (k.trim() in o) o[k.trim()] = false; } return o; })();
 const state = { stems: [], genre: null, intensity: 'normal', sr: 44100, busy: false, fx: [], ref: null };
 const worker = new Worker('./worker.js', { type: 'module' });
 let audioFor = (i) => i;   // índice que pide el trabajo actual → índice real de la pista
@@ -350,11 +350,15 @@ async function showResult(m, secs) {
   const all = [ma, mi, ...stemFiles.filter(Boolean)];
   $('dlFiles').innerHTML = '';
   all.forEach((e, k) => { const a = document.createElement('a'); a.href = URL.createObjectURL(e.blob); a.download = e.label; a.textContent = e.label; a.style.setProperty('--d', k); $('dlFiles').appendChild(a); });
-  $('dlAll').onclick = () => { const z = makeZip(all); const a = document.createElement('a'); a.href = URL.createObjectURL(z); a.download = `${song} - mezcla y stems.zip`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
+  const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
+  const stemsOnly = stemFiles.filter(Boolean);
+  $('dlAll').onclick = () => save(makeZip(all), `${song} - mezcla y stems.zip`);
+  $('dlStems').onclick = () => save(makeZip(stemsOnly.map((e) => ({ ...e, name: `${song} - stems/${e.label}` }))), `${song} - stems.zip`);
+  $('dlMaster').onclick = () => save(ma.blob, ma.label);
   const fmtEq = (r) => [r.hpf ? `filtro de graves ${r.hpf} Hz` : '', ...r.eq.map((e) => `${e.gain > 0 ? '+' : ''}${e.gain} dB en ${e.f >= 1000 ? (e.f / 1000) + ' kHz' : e.f + ' Hz'}`)].filter(Boolean).join(', ') || 'sin cambios';
   $('report').querySelector('tbody').innerHTML = m.report.map((r) => `<tr><td>${esc(clean(r.name))}</td><td>${esc(r.roleName)}</td><td class="n">${r.gainDb > 0 ? '+' : ''}${r.gainDb.toFixed(1)} dB</td><td>${fmtEq(r)}</td><td class="n">${r.comp < -0.2 ? `${(-r.comp).toFixed(1)} dB` : 'no'}</td><td>${[
       ...(r.fx || []).map((f) => `${FX[f.type]}${AMT(f.amount) ? ' (' + AMT(f.amount) + ')' : ''}`), ...r.notes, r.duck ? 'baja un poco cuando pega el kick' : '', r.sat ? 'saturación suave' : '',
-      r.kickRaised ? `subido ${r.kickRaised.toFixed(1)} dB para que el kick mande` : '', r.fixed.length ? `se hizo más suave porque ${r.fixed.join(' y ')}` : ''].filter(Boolean).map(esc).join('. ')}</td></tr>`).join('');
+      r.kickRaised ? `subido ${r.kickRaised.toFixed(1)} dB para que el kick mande` : '', r.fixed.length ? `se hizo más suave porque ${r.fixed.join(' y ')}` : ''].filter(Boolean).map((t) => esc(t.charAt(0).toUpperCase() + t.slice(1))).join('. ')}</td></tr>`).join('');
   $('facts').textContent = `${m.genreName}, unos ${Math.round(m.bpm)} BPM. Master a ${m.masterLufs.toFixed(1)} LUFS con picos en −1 dB. ${state.ref ? `Se acercó al sonido de «${state.ref.title}»${m.refEq && m.refEq.length ? ': ' + m.refEq.map((e) => `${e.gain > 0 ? '+' : ''}${e.gain} dB en ${e.f >= 1000 ? e.f / 1000 + ' kHz' : e.f + ' Hz'}`).join(', ') : ' (ya sonaba parecido, casi no se movió)'}. ` : ''}${m.sectionCut < -0.4 ? `En las partes sin kick se bajó hasta ${(-m.sectionCut).toFixed(1)} dB para que el drop pegue más. ` : ''}Los stems sumados dan exactamente la mezcla sin master. Listo en ${secs.toFixed(0)} s.${Object.values(OPTS).includes(false) ? ` Modo prueba: apagado ${Object.entries(OPTS).filter(([, v]) => !v).map(([k]) => k).join(', ')}.` : ''}`;
   ac = ac || new AudioContext();
   bufAfter = await ac.decodeAudioData(m.prevAfter); bufBefore = await ac.decodeAudioData(m.prevBefore);

@@ -33,7 +33,7 @@ export async function runMix({ stems, getAudio, genre, intensity, analyses, fx =
     info.push({ name: stems[i].name, role: stems[i].role, a, prof: profile(ch, sr), lowEnv: stems[i].role === 'bass' ? lowEnvelope(ch, sr) : null });
     if (stems[i].role === 'kick') { const e = kickEnvelope(ch, sr); if (!kickEnv) kickEnv = e; else for (let k = 0; k < Math.min(e.length, kickEnv.length); k++) kickEnv[k] = Math.max(kickEnv[k], e[k]); }
   }
-  const plan = planMix(info, genre, intensity, opts);
+  const plan = planMix(info, genre, intensity, opts, ref);
   // efectos pedidos: cada uno va a las pistas que se nombraron; el delay se acomoda al tempo de la canción
   const bpm = estimateBpm(kickEnv);
   if (opts.comp) tuneComp(plan.plans, info, bpm, GENRES[genre] || GENRES.otro);
@@ -76,15 +76,15 @@ export async function runMix({ stems, getAudio, genre, intensity, analyses, fx =
       r.gainDb += add; r.kickRaised = (r.kickRaised || 0) + add;
     }
   }
-  // el bajo tampoco puede perder su peso: no queda más de 2.5 dB abajo de como lo tenías tú en la suma original
+  // el bajo tampoco puede perder su peso: no queda más de 1 dB abajo de como lo tenías tú en la suma original
   for (let i = 0; i < n; i++) {
     const r = report[i]; if (r.role !== 'bass' || info[i].a.silent) continue;
     const rawB = (await getAudio(i)).ch, beforeShare = lufs(rawB.length > 1 ? rawB : [rawB[0], rawB[0]], sr) - lufs(raw, sr);
     const { ch: pb } = processStem(rawB, sr, r.plan, kickEnv, r.soften); if (sec) applyCurve(pb, sec.curve, sec.hop);
     for (let it = 0; it < 3; it++) {
       const g = undb(r.gainDb), b2 = pb.map((x) => { const y = new Float32Array(len); for (let q = 0; q < x.length; q++) y[q] = x[q] * g; return y; });
-      const share = lufs(b2.length > 1 ? b2 : [b2[0], b2[0]], sr) - lufs(mix, sr); if (share >= beforeShare - 2.5) break;
-      const add = Math.min(6, (beforeShare - 2.5 - share) * 1.2), dg = undb(r.gainDb + add) - g;
+      const share = lufs(b2.length > 1 ? b2 : [b2[0], b2[0]], sr) - lufs(mix, sr); if (share >= beforeShare - 1) break;
+      const add = Math.min(6, (beforeShare - 1 - share) * 1.2), dg = undb(r.gainDb + add) - g;
       for (let c = 0; c < 2; c++) { const x = pb[Math.min(c, pb.length - 1)]; for (let q = 0; q < x.length; q++) mix[c][q] += x[q] * dg; }
       r.gainDb += add; r.bassRaised = (r.bassRaised || 0) + add;
     }

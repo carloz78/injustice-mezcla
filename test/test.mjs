@@ -45,7 +45,7 @@ if (process.env.BREAK) {   // un break sin kick ni bajo en el 40–60 % de la ca
   if (process.env.BREAK === 'fuerte') for (const x of gens['03 Lead.wav']) for (let i = Math.floor(N * .4); i < N * .6; i++) x[i] *= 4;   // un break donde el lead se dispara
 }
 if (process.env.MAL) { gens['02 Low Synth.wav'] = gens['02 Bajo.wav']; delete gens['02 Bajo.wav']; }   // un bajo con nombre que parece synth
-const OPTS = { choques: true, partes: true, eq: true, comp: true, voz: true, master: true }; for (const k of (process.env.OFF || '').split(',')) { if (k === 'todo') for (const x in OPTS) OPTS[x] = false; else if (k in OPTS) OPTS[k] = false; }
+const OPTS = { choques: true, partes: true, eq: true, comp: true, voz: true, master: true, bateria: true, balance: true }; for (const k of (process.env.OFF || '').split(',')) { if (k === 'todo') for (const x in OPTS) OPTS[x] = false; else if (k in OPTS) OPTS[k] = false; }
 const anon = process.env.ANON === '1';
 const stems = Object.keys(gens).map((name, i) => ({ name: anon ? `Audio ${i + 1}.wav` : name }));
 const data = Object.values(gens);
@@ -57,7 +57,14 @@ stems.forEach((s, i) => { s.role = roles[i].role; });
 console.log('roles:', stems.map((s, i) => `${s.name}→${s.role} (${roles[i].source})`).join(', '));
 const out = []; const genre = process.env.GENRE || 'gabber';
 const fx = process.env.FX ? [{ type: 'reverb', amount: 1, targets: [4] }, { type: 'delay', amount: 1, targets: [2] }, { type: 'phaser', amount: 1, targets: [3] }, { type: 'chorus', amount: 1, targets: [2] }, { type: 'flanger', amount: 1, targets: [3] }, { type: 'dist', amount: 1, targets: [1] }] : [];
-const res = await runMix({ stems, getAudio, genre, fx, intensity: process.env.INT || 'normal', analyses: roles.map((r) => r.a), opts: OPTS, onStem: async (i, wav) => { out[i] = wav; } });
+import { profile as prof_ } from '../engine.js';
+let ref = null;
+if (process.env.REF) {   // una "canción de referencia" con muchos graves (REF=graves) o pocos (REF=agudos)
+  const w = process.env.REF === 'graves' ? 4 : .25, mixR = [new Float32Array(N), new Float32Array(N)];
+  Object.entries(gens).forEach(([name, ch]) => { const g = /Bajo/.test(name) ? w : 1; for (let c = 0; c < 2; c++) { const x = ch[Math.min(c, ch.length - 1)]; for (let k = 0; k < N; k++) mixR[c][k] += x[k] * g; } });
+  ref = { spec: prof_(mixR, sr).spec, lufs: -7, bands: analyze(mixR, sr).bands };
+}
+const res = await runMix({ stems, getAudio, genre, fx, ref, intensity: process.env.INT || 'normal', analyses: roles.map((r) => r.a), opts: OPTS, onStem: async (i, wav) => { out[i] = wav; } });
 const ms = performance.now() - t0;
 console.log(`tiempo: ${(ms / 1000).toFixed(1)} s para ${stems.length} pistas de ${secs} s  (${(ms / 1000 / (secs / 60) / stems.length).toFixed(2)} s por pista por minuto)`);
 
@@ -82,3 +89,5 @@ if (process.env.WRITE) { fs.mkdirSync('test/out', { recursive: true }); const { 
 for (const r of res.report) if (r.plan.notes.length) console.log(`  · ${r.name}: ${r.plan.notes.join(' | ')}`);
 for (const r of res.report) if (r.plan.role === 'bass' || /Low|Bajo/.test(r.name)) console.log(`  bajo «${r.name}» como ${r.role}: graves antes ${((r.before.bands[0] + r.before.bands[1]) * 100).toFixed(0)}% → después ${((r.after.bands[0] + r.after.bands[1]) * 100).toFixed(0)}%, filtro ${r.plan.hpf} Hz, ducking ${r.plan.duck}`);
 console.log(`partes: corte en el break ${res.sectionCut?.toFixed?.(1) ?? 0} dB | pico real del master ${res.truePeakDb?.toFixed?.(2) ?? '-'} dBTP | notas master: ${res.notes.join(' | ') || '-'}`);
+// peso de cada pista en la mezcla: antes (tus pistas sumadas) contra después
+console.log('peso en la mezcla (dB respecto a la mezcla): ' + res.report.map((r, i) => `${r.role} ${(lufs(data[i].length > 1 ? data[i] : [data[i][0], data[i][0]], sr) - lufs(rawSum, sr)).toFixed(1)}→${(lufs(st[i], sr) - mixL).toFixed(1)}`).join(' | '));

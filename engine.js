@@ -260,28 +260,45 @@ function duck(ch, sr, env, depth) {
 // ───────────────────────── efectos que pide la persona (reverb, delay, phaser, chorus, flanger, distorsión) ─────────────────────────
 export const FX = { reverb: 'Reverb', delay: 'Delay', phaser: 'Phaser', chorus: 'Chorus', flanger: 'Flanger', dist: 'Distorsión' };
 function readFrac(buf, mask, pos) { const i = Math.floor(pos), f = pos - i; return buf[i & mask] * (1 - f) + buf[(i + 1) & mask] * f; }
-function reverb(ch, sr, amount) {   // reverb tipo sala (8 peines con amortiguación + 4 pasatodo por lado), con predelay y sin graves en la cola
-  const k = sr / 44100, size = .78 + .16 * Math.min(1, amount * .6), damp = .3, wet = .26 * amount, pre = Math.round(.025 * sr);
-  const combs = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617], aps = [556, 441, 341, 225], spread = 23, n = ch[0].length;
-  const inp = new Float32Array(n); for (let i = 0; i < n; i++) inp[i] = (ch[0][i] + ch[1][i]) * .5;
-  runBiquad(inp, biquad('hp', 180, sr)); runBiquad(inp, biquad('lp', 9000, sr));
+// el efecto se aparta cuando la pista suena fuerte y sale en los huecos (así no ensucia): envolvente de la señal seca
+function dryEnv(ch, sr, relMs = 250) {
+  const n = ch[0].length, env = new Float32Array(n), a = Math.exp(-1 / (sr * .005)), r = Math.exp(-1 / (sr * relMs / 1000)); let e = 0, mx = 1e-9;
+  for (let i = 0; i < n; i++) { let m = 0; for (const x of ch) m = Math.max(m, Math.abs(x[i])); e = m > e ? a * e + (1 - a) * m : r * e + (1 - r) * m; env[i] = e; if (e > mx) mx = e; }
+  for (let i = 0; i < n; i++) env[i] /= mx; return env;
+}
+function reverb(ch, sr, amount) {   // sala: reflexiones tempranas + cola (8 peines + 4 pasatodo por lado), predelay, sin graves ni agudos ásperos, y se aparta cuando la pista suena
+  const k = sr / 44100, size = .78 + .14 * Math.min(1, amount * .6), damp = .38, wet = .26 * amount, pre = Math.round(.022 * sr), n = ch[0].length;
+  const combs = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617], aps = [556, 441, 341, 225], spread = 23;
+  const inp = new Float32Array(n); for (let i = 0; i < n; i++) inp[i] = (ch[0][i] + (ch[1] || ch[0])[i]) * .5;
+  runBiquad(inp, biquad('hp', 220, sr)); runBiquad(inp, biquad('lp', 8000, sr));
+  const env = dryEnv(ch, sr, 300), outs = [];
+  const ER = [[.007, .5], [.011, .4], [.017, .33], [.023, .27], [.031, .21], [.041, .16]];   // reflexiones tempranas: le dan cuerpo y lugar
   for (let side = 0; side < 2; side++) {
     const out = new Float32Array(n);
     for (const d0 of combs) { const d = Math.round((d0 + side * spread) * k), buf = new Float32Array(d); let idx = 0, store = 0;
       for (let i = 0; i < n; i++) { const x = i >= pre ? inp[i - pre] : 0, y = buf[idx]; store = y * (1 - damp) + store * damp; buf[idx] = x * .015 + store * size; out[i] += y; idx = idx + 1 === d ? 0 : idx + 1; } }
     for (const d0 of aps) { const d = Math.round((d0 + side * spread) * k), buf = new Float32Array(d); let idx = 0;
       for (let i = 0; i < n; i++) { const b = buf[idx], y = -out[i] + b; buf[idx] = out[i] + b * .5; out[i] = y; idx = idx + 1 === d ? 0 : idx + 1; } }
-    const x = ch[side]; for (let i = 0; i < n; i++) x[i] += out[i] * wet * 3;
+    for (const [t, g] of ER) { const d = Math.round((t + side * .0013) * sr); for (let i = n - 1; i >= d; i--) out[i] += inp[i - d] * g * .35; }
+    outs.push(out);
+  }
+  const [L, R] = outs; runBiquad(L, biquad('lp', 7000, sr)); runBiquad(R, biquad('lp', 7000, sr));
+  for (let i = 0; i < n; i++) {
+    const m = (L[i] + R[i]) * .5, sd = (L[i] - R[i]) * .5 * 1.3, duckG = 1 - .5 * Math.min(1, env[i] * 1.2);   // cola más abierta y más baja mientras la pista suena
+    ch[0][i] += (m + sd) * wet * 3 * duckG; if (ch[1]) ch[1][i] += (m - sd) * wet * 3 * duckG;
   }
 }
-function delayFx(ch, sr, amount, bpm) {   // eco de ida y vuelta (izquierda/derecha) en corchea con puntillo, cada repetición más oscura
-  const n = ch[0].length, d = Math.max(1, Math.round(sr * 60 / bpm * .75)), fb = Math.min(.6, .36 * amount), wet = .24 * amount;
-  const bl = new Float32Array(d), br = new Float32Array(d); let idx = 0, lpL = 0, lpR = 0; const a = Math.exp(-2 * Math.PI * 4500 / sr);
+function delayFx(ch, sr, amount, bpm) {   // eco de ida y vuelta en corchea con puntillo: cada repetición más oscura y sin graves, y sale en los huecos de la pista
+  const n = ch[0].length, d = Math.max(1, Math.round(sr * 60 / bpm * .75)), fb = Math.min(.6, .38 * amount), wet = .3 * amount;
+  const bl = new Float32Array(d), br = new Float32Array(d); let idx = 0, lpL = 0, lpR = 0, hpL = 0, hpR = 0; const a = Math.exp(-2 * Math.PI * 4200 / sr), h = Math.exp(-2 * Math.PI * 280 / sr);
+  const env = dryEnv(ch, sr, 180), R = ch[1] || ch[0];
   for (let i = 0; i < n; i++) {
-    const inL = ch[0][i], inR = ch[1][i], oL = bl[idx], oR = br[idx];
-    lpL = oL * (1 - a) + lpL * a; lpR = oR * (1 - a) + lpR * a;
-    bl[idx] = (inL + inR) * .5 + lpR * fb; br[idx] = lpL * fb;       // entra por la izquierda y rebota a la derecha
-    ch[0][i] = inL + oL * wet; ch[1][i] = inR + oR * wet; idx = idx + 1 === d ? 0 : idx + 1;
+    const inL = ch[0][i], inR = R[i], oL = bl[idx], oR = br[idx];
+    lpL = oL * (1 - a) + lpL * a; lpR = oR * (1 - a) + lpR * a; hpL = h * hpL + (1 - h) * lpL; hpR = h * hpR + (1 - h) * lpR;   // en el lazo: agudos y graves fuera
+    const fl = lpL - hpL, fr = lpR - hpR;
+    bl[idx] = (inL + inR) * .5 + fr * fb; br[idx] = fl * fb;       // entra por la izquierda y rebota a la derecha
+    const g = wet * (1 - .6 * Math.min(1, env[i] * 1.3));
+    ch[0][i] = inL + oL * g; if (ch[1]) ch[1][i] = inR + oR * g; idx = idx + 1 === d ? 0 : idx + 1;
   }
 }
 function phaser(ch, sr, amount) {   // 6 etapas pasatodo que barren de 250 Hz a 3 kHz, cada lado con la onda desfasada
@@ -301,9 +318,15 @@ function modDelay(ch, sr, base, depth, rate, fb, mix) {   // chorus y flanger: r
       buf[w & mask] = x[i] + last * fb; const y = readFrac(buf, mask, w - dly + size); last = y; x[i] = x[i] * (1 - mix * .5) + y * mix; w++;
     } }
 }
-function distort(ch, sr, amount) {
-  const drive = 2 + 4 * amount, mix = Math.min(.85, .45 * amount + .15), lp = biquad('lp', 8500, sr);
-  for (const x of ch) { const w = Float32Array.from(x, (v) => Math.tanh(v * drive) / Math.tanh(drive) * .7); runBiquad(w, lp); for (let i = 0; i < x.length; i++) x[i] = x[i] * (1 - mix) + w[i] * mix; }
+function distort(ch, sr, amount) {   // distorsión con más medios antes de saturar, el doble de resolución (menos aspereza digital) y mismo volumen que entra
+  const drive = 2 + 4 * amount, mix = Math.min(.85, .45 * amount + .15), pre = biquad('peak', 1200, sr, .8, 4), lp = biquad('lp', 7500, sr), hp = biquad('hp', 60, sr);
+  for (const x of ch) {
+    const w = Float32Array.from(x); runBiquad(w, pre); let prev = 0;
+    for (let i = 0; i < w.length; i++) { const v = w[i], mid = (prev + v) * .5; w[i] = (Math.tanh(mid * drive) + Math.tanh(v * drive)) * .5 / Math.tanh(drive); prev = v; }   // dos puntos por muestra
+    runBiquad(w, lp); runBiquad(w, hp);
+    let ex = 0, ew = 0; for (let i = 0; i < x.length; i += 4) { ex += x[i] * x[i]; ew += w[i] * w[i]; } const g = ew > 0 ? Math.sqrt(ex / ew) : 1;
+    for (let i = 0; i < x.length; i++) x[i] = x[i] * (1 - mix) + w[i] * g * mix;
+  }
 }
 export function applyFx(ch, sr, list, bpm = 128) {
   for (const f of list || []) {
@@ -311,7 +334,7 @@ export function applyFx(ch, sr, list, bpm = 128) {
     if (f.type === 'reverb') reverb(ch, sr, a);
     else if (f.type === 'delay') delayFx(ch, sr, a, bpm);
     else if (f.type === 'phaser') phaser(ch, sr, a);
-    else if (f.type === 'chorus') modDelay(ch, sr, .016, .006 * a, .8, 0, Math.min(.7, .38 * a));
+    else if (f.type === 'chorus') { modDelay(ch, sr, .014, .005 * a, .7, 0, Math.min(.5, .26 * a)); modDelay(ch, sr, .021, .004 * a, 1.13, 0, Math.min(.4, .2 * a)); }   // dos voces a distinta velocidad: más ancho y natural
     else if (f.type === 'flanger') modDelay(ch, sr, .0015, .0028, .22, .55, Math.min(.8, .5 * a));
     else if (f.type === 'dist') distort(ch, sr, a);
   }
@@ -332,7 +355,7 @@ export function estimateBpm(env) {
 // stems: [{ name, role, a (análisis) }] → por pista: { eq[], hpf, comp, sat, pan, duck, monoBelow, gainDb }
 // ───────────────────────── mejoras: perfil en el tiempo, choques, partes de la canción, EQ según el sonido ─────────────────────────
 // interruptores para pruebas (todo prendido por defecto). En la página: ?apagar=choques,partes,eq,comp,voz,master
-export const MEJORAS = { choques: 'Choques entre pistas', partes: 'Volumen por partes', eq: 'Ecualización según el sonido', comp: 'Compresión según los golpes', voz: 'Voz y estéreo', master: 'Master mejorado' };
+export const MEJORAS = { choques: 'Choques entre pistas', partes: 'Volumen por partes', eq: 'Ecualización según el sonido', comp: 'Compresión según los golpes', voz: 'Voz y estéreo', master: 'Master mejorado', bateria: 'Batería al frente', balance: 'Respetar tu balance' };
 export const allOn = () => Object.fromEntries(Object.keys(MEJORAS).map((k) => [k, true]));
 export const PB = [60, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 10000];   // bandas del perfil (Hz)
 const PEDGE = PB.map((f, i) => [i ? Math.sqrt(PB[i - 1] * f) : 20, i < PB.length - 1 ? Math.sqrt(f * PB[i + 1]) : 20000]);
@@ -479,6 +502,16 @@ function deEss(ch, sr, depth) {
   }
   return hits;
 }
+function transient(ch, sr, amt) {   // realza el ataque: envolvente rápida contra lenta; donde la rápida va adelante, sube (máx. amt dB)
+  const n = ch[0].length, fa = Math.exp(-1 / (sr * .0005)), fr = Math.exp(-1 / (sr * .02)), sa = Math.exp(-1 / (sr * .015)), sr2 = Math.exp(-1 / (sr * .12)), gs = Math.exp(-1 / (sr * .003));
+  let ef = 0, es = 0, g = 1;
+  for (let i = 0; i < n; i++) {
+    let m = 0; for (const x of ch) m = Math.max(m, Math.abs(x[i]));
+    ef = m > ef ? fa * ef + (1 - fa) * m : fr * ef + (1 - fr) * m; es = m > es ? sa * es + (1 - sa) * m : sr2 * es + (1 - sr2) * m;
+    const d = ef > 1e-5 && es > 1e-5 ? 20 * Math.log10(ef / es) : 0, want = undb(Math.max(0, Math.min(amt, d * .6)));
+    g = gs * g + (1 - gs) * want; for (const x of ch) x[i] *= g;
+  }
+}
 function widen(ch, w) { if (ch.length < 2 || w === 1) return; const [L, R] = ch; for (let i = 0; i < L.length; i++) { const m = (L[i] + R[i]) * .5, sd = (L[i] - R[i]) * .5 * w; L[i] = m + sd; R[i] = m - sd; } }
 function parallel(ch, sr, amount) {   // compresión paralela: una copia muy aplastada debajo de la original
   const cp = ch.map((x) => Float32Array.from(x)); const a = analyze(cp, sr); compress(cp, sr, 8, 1, 60, a.p95 - 12, 4);
@@ -498,7 +531,7 @@ export function tuneComp(plans, info, bpm, G) {
 }
 
 const ch2 = (a) => a.corr < .97;   // tiene información estéreo (no es mono disfrazado)
-export function planMix(stems, genreKey, intensityKey, opts = allOn()) {
+export function planMix(stems, genreKey, intensityKey, opts = allOn(), ref = null) {
   const G = GENRES[genreKey] || GENRES.otro, k = INTENSITY[intensityKey] ?? 1;
   const roles = stems.map((s) => s.role);
   const anchorRole = G.anchor.find((r) => roles.includes(r)) || roles.find((r) => r !== 'fx') || roles[0];
@@ -562,6 +595,35 @@ export function planMix(stems, genreKey, intensityKey, opts = allOn()) {
     if (opts.partes && s.prof && ['vocal', 'backvox', 'lead', 'keys', 'guitar', 'pad'].includes(r) && !a.silent) { const L = planLeveler(s.prof, k); if (L) { p.lev = L.curve; p.notes.push(`volumen más parejo entre partes (hasta ±${L.maxAbs.toFixed(1)} dB)`); } }
     return p;
   });
+  // BATERÍA AL FRENTE: los golpes un poco más arriba y con más ataque
+  if (opts.bateria) plans.forEach((p, i) => {
+    const r = p.role; if (stems[i].a.silent) return;
+    const up = { snare: 1.5, drums: 1.5, perc: 1.5, hats: 1, kick: G.hard ? 0 : 1.5 }[r]; if (up) { p.level += up * Math.min(1.3, k); }
+    if (['snare', 'perc', 'drums'].includes(r) || (r === 'kick' && !G.hard)) { p.trans = 3 * k; p.notes.push('más ataque en cada golpe (para que la batería se sienta al frente)'); }
+  });
+  // RESPETAR TU BALANCE: el volumen de cada pista no se aleja más de 4 dB de como lo tenías tú (respecto a la pista ancla)
+  const ai = stems.findIndex((s, i) => plans[i].role === anchorRole && !s.a.silent);
+  const live = stems.filter((s) => !s.a.silent), pks = live.map((s) => s.a.peakDb ?? 0);
+  const normalized = live.length > 2 && Math.max(...pks) - Math.min(...pks) < .6 && Math.max(...pks) > -1.5;   // stems exportados todos al máximo: ahí no hay balance que respetar
+  if (opts.balance && ai >= 0 && !normalized) {
+    const aL = stems[ai].a.lufs, aLev = plans[ai].level;
+    plans.forEach((p, i) => {
+      if (i === ai || stems[i].a.silent) return;
+      const prod = aLev + (stems[i].a.lufs - aL), nl = Math.max(prod - 4, Math.min(prod + 4, p.level));
+      if (Math.abs(nl - p.level) > .5) p.notes.push(`volumen cerca de como lo tenías tú (${nl > p.level ? 'se dejó más arriba' : 'se dejó más abajo'} de lo típico del género)`);
+      p.level = nl;
+    });
+  }
+  // CANCIÓN DE REFERENCIA → balance: si la referencia tiene más graves que tu mezcla, el bajo sube (hasta 4 dB); si tiene menos, baja
+  if (ref && ref.spec && stems.every((s) => s.prof)) {
+    const mixSpec = PB.map((f, b) => { let pw = 0; stems.forEach((s, i) => { if (!s.a.silent) pw += Math.pow(10, (s.prof.spec[b] - 16 + plans[i].level - s.a.lufs) / 10); }); return 10 * Math.log10(pw + 1e-12); });
+    const mid = (sp) => pct(sp.slice(3, 9), .5), low = (sp) => (sp[0] + sp[1]) / 2 - mid(sp);
+    const d = low(ref.spec) - low(mixSpec);
+    if (Math.abs(d) > 1.5) {
+      const mv = d > 0 ? Math.min(4, (d - 1) * .8) : -Math.min(2, (-d - 1) * .5);
+      plans.forEach((p, i) => { if (p.role === 'bass' || (p.lowLives && p.role !== 'kick')) { p.level += mv; p.notes.push(`${mv > 0 ? 'más' : 'menos'} graves como en tu canción de referencia (${mv > 0 ? '+' : ''}${mv.toFixed(1)} dB)`); } });
+    }
+  }
   if (opts.choques && stems.every((s) => s.prof)) planClashes(stems, plans, G, k, anchorRole);
   return { genre: genreKey, anchorRole, plans };
 }
@@ -577,6 +639,7 @@ export function processStem(ch, sr, plan, kickEnv, soften = 1) {
   let gr = 0;
   if (plan.comp) { const { ratio, atk, rel, thr } = plan.comp; gr = compress(ch, sr, 1 + (ratio - 1) * soften, atk, rel, thr + (1 - soften) * 6); }
   if (plan.par) parallel(ch, sr, plan.par * soften);
+  if (plan.trans) transient(ch, sr, plan.trans * soften);
   if (plan.deess) deEss(ch, sr, plan.deess * soften);
   saturate(ch, plan.sat * soften);
   if (plan.fx && plan.fx.length) applyFx(ch, sr, plan.fx, plan.bpm || 128);
