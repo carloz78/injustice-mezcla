@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mezcla gratis — Injustice Audio</title>
+<meta name="description" content="Sube las pistas de tu canción (o un .zip) y llévate la mezcla, el master y cada stem listo para tu DAW. Gratis, una canción al día. Tus archivos no salen de tu computadora.">
+<meta name="theme-color" content="#0d1014">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&family=Caveat:wght@600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='7' y='7' width='18' height='18' rx='2' transform='rotate(45 16 16)' fill='none' stroke='%23f0a23b' stroke-width='3'/%3E%3C/svg%3E">
+</head>
+<body class="landing">
+<div class="glow" aria-hidden="true"></div>
+<header class="top">
+  <a class="brand" href="#inicio"><span class="mark" aria-hidden="true"></span><span>Injustice Audio</span></a>
+  <nav class="steps-nav" id="stepsNav" aria-label="Pasos"><a href="#genero" data-s="1"><span>1</span>Género</a><a href="#pistas" data-s="2"><span>2</span>Pistas</a><a href="#referencia" data-s="3"><span>3</span>Referencia</a><a href="#efectos" data-s="4"><span>4</span>Efectos</a><a href="#mezclar" data-s="5"><span>5</span>Mezclar</a></nav>
+  <p class="quota" id="quota"><span class="lamp" aria-hidden="true"></span><span id="quotaText">1 mezcla gratis hoy</span></p>
+</header>
+
+<main>
+  <!-- 1. arriba: mezclar -->
+  <section class="screen hero hero-land" id="inicio" data-s="0">
+    <div class="pitch">
+      <p class="kicker rise" style="--d:0">Mezcla automática gratis</p>
+      <h1 class="rise" style="--d:1">Tu canción, mezclada.</h1>
+      <p class="lede rise" style="--d:2">Elige el género, suelta tus pistas o un .zip, dile a qué canción quieres que suene, escribe los efectos que quieras y llévate la mezcla, el master y cada stem listo para tu DAW.</p>
+      <div class="ctas rise" style="--d:3">
+        <a class="primary big" href="#genero">Mezclar mi canción</a>
+      </div>
+      <ul class="facts-list rise" style="--d:4">
+        <li><b>Gratis</b> una canción al día</li>
+        <li><b>Privado</b> tus pistas nunca salen de tu computadora</li>
+        <li><b>Kick intacto</b> en gabber, hardstyle y techno no se toca</li>
+      </ul>
+    </div>
+    <div class="desk live" aria-hidden="true">
+      <div class="bridge"><span>Canales</span><span class="rec"><i></i>180 BPM</span><span class="screw"></span><span class="screw"></span></div>
+      <div class="console"><div class="strips" id="demoStrips"></div></div>
+    </div>
+  </section>
+
+  <!-- 2. género -->
+  <section class="screen part" id="genero" data-s="1">
+    <header class="part-head reveal">
+      <span class="part-n">1</span>
+      <div><h2 class="big">Elige el género.</h2><p>Cada uno tiene su receta: qué manda en la mezcla y qué tan fuerte queda.</p></div>
+    </header>
+    <div class="genre-grid" id="genres" role="radiogroup" aria-label="Género"></div>
+    <div class="field reveal">
+      <h2>Qué tanto cambiar</h2>
+      <div class="keys small" id="intensity" role="radiogroup" aria-label="Intensidad">
+        <button type="button" role="radio" data-v="suave"><span class="led"></span>Suave</button>
+        <button type="button" role="radio" data-v="normal" aria-checked="true"><span class="led"></span>Normal</button>
+        <button type="button" role="radio" data-v="fuerte"><span class="led"></span>Fuerte</button>
+      </div>
+    </div>
+    <div class="nav-row"><a class="ghost" href="#inicio">Atrás</a><a class="primary big next" href="#pistas" id="next1">Siguiente</a></div>
+  </section>
+
+  <!-- 3. pistas o zip -->
+  <section class="screen part" id="pistas" data-s="2">
+    <header class="part-head reveal">
+      <span class="part-n">2</span>
+      <div><h2 class="big">Suelta tus pistas o tu .zip.</h2><p>Una por instrumento, todas desde el inicio y del mismo largo, sin efectos en el master. Si les pones su nombre (Kick, Bajo, Voz…) se reconocen solas.</p></div>
+    </header>
+    <div class="desk-slot" id="slotPistas"><div class="desk" id="desk">
+      <div class="bridge" aria-hidden="true"><span>Tu canción</span><span class="screw"></span><span class="screw"></span></div>
+      <div class="transport" id="transport">
+        <button type="button" class="play small-play" id="tpPlay" aria-label="Escuchar todas las pistas" disabled><span></span></button>
+        <p class="tp-time" id="tpTime">0:00 <em>/ 0:00</em></p>
+        <p class="tp-hint" id="tpHint">S para escuchar una sola pista, M para silenciarla. Clic en la onda para ir a ese punto.</p>
+      </div>
+      <div class="console" id="console" tabindex="0" role="button" aria-label="Agregar pistas: suelta tus archivos o un .zip, o haz clic para elegirlos">
+        <div class="arrange" id="arrange">
+          <div class="ruler" id="ruler" aria-hidden="true"></div>
+          <div class="lanes" id="lanes"></div>
+          <div class="playhead" id="playhead" aria-hidden="true"><i></i></div>
+          <div class="scan" aria-hidden="true"></div>
+        </div>
+        <div class="drop-hint" id="dropHint">
+          <strong>Suelta aquí tus pistas o un .zip</strong>
+          <span>WAV, AIFF, FLAC, MP3 o ZIP, o haz clic para elegirlos</span>
+        </div>
+        <input type="file" id="files" accept="audio/*,.wav,.aif,.aiff,.flac,.mp3,.zip" multiple hidden>
+      </div>
+    </div></div>
+    <div class="go small-go"><button type="button" class="ghost" id="addMore">Agregar más pistas</button><button type="button" class="ghost" id="clearAll">Quitar todas</button></div>
+    <div class="nav-row"><a class="ghost" href="#genero">Atrás</a><a class="primary big next" href="#referencia" id="next2">Siguiente</a></div>
+  </section>
+
+  <!-- 4. canción de referencia -->
+  <section class="screen part" id="referencia" data-s="3">
+    <header class="part-head reveal">
+      <span class="part-n">3</span>
+      <div><h2 class="big">¿A qué canción quieres que suene?</h2><p>Escribe el nombre y el artista. El sitio la escucha por su cuenta y tu mezcla se acerca a su balance de graves, medios y agudos, y a su volumen. Es opcional.</p></div>
+    </header>
+    <div class="ref reveal">
+      <form class="fx-input" id="refForm" autocomplete="off">
+        <input type="search" id="refQ" placeholder="Por ejemplo: New Magic Wand de Tyler, The Creator" aria-label="Canción a la que quieres que suene">
+        <button type="submit" class="primary" id="refGo">Usar esta canción</button>
+      </form>
+      <div class="ref-picked" id="refPicked" hidden></div>
+      <p class="fx-note" id="refNote"></p>
+      <p class="ref-up">¿No la encuentras? <label class="linkish">Sube la canción desde tu computadora<input type="file" id="refFile" accept="audio/*,.wav,.mp3,.flac,.m4a,.aif,.aiff" hidden></label>. Solo se mide, no se sube a ningún lado.</p>
+    </div>
+    <div class="nav-row"><a class="ghost" href="#pistas">Atrás</a><a class="primary big next" href="#efectos" id="next3r">Saltar</a></div>
+  </section>
+
+  <!-- 5. efectos -->
+  <section class="screen part" id="efectos" data-s="4">
+    <header class="part-head reveal">
+      <span class="part-n">4</span>
+      <div><h2 class="big">¿Algún efecto?</h2><p>Escríbelo como se lo dirías a alguien en el estudio. Es opcional.</p></div>
+    </header>
+    <div class="fx reveal">
+      <div class="fx-input">
+        <input type="text" id="fxText" placeholder="Por ejemplo: reverb en la voz, delay en el lead y phaser en los hats" autocomplete="off">
+        <button type="button" class="primary" id="fxAdd">Agregar</button>
+      </div>
+      <div class="fx-suggest" id="fxSuggest"></div>
+      <ul class="fx-list" id="fxList" aria-live="polite"></ul>
+      <p class="fx-note" id="fxNote"></p>
+    </div>
+    <div class="nav-row"><a class="ghost" href="#referencia">Atrás</a><a class="primary big next" href="#mezclar" id="next3">Siguiente</a></div>
+  </section>
+
+  <!-- 6. mezclar -->
+  <section class="screen part" id="mezclar" data-s="5">
+    <header class="part-head reveal">
+      <span class="part-n">5</span>
+      <div><h2 class="big">Mezclar.</h2><p id="summary">Elige el género y suelta tus pistas para empezar.</p></div>
+    </header>
+    <div class="desk-slot" id="slotMezclar"></div>
+    <div class="go"><a class="ghost" href="#efectos" id="back4">Atrás</a><button type="button" class="primary big" id="mixBtn" disabled>Mezclar</button></div>
+    <p class="msg" id="msg" role="status"></p>
+
+    <div class="work" id="work" hidden aria-live="polite">
+      <div class="ladder" id="ladder" aria-hidden="true"></div>
+      <p id="stage">Escuchando las pistas…</p>
+    </div>
+
+    <div class="result" id="result" hidden>
+      <div class="deck">
+        <div class="deck-top">
+          <button type="button" class="play" id="play" aria-label="Reproducir"><span></span></button>
+          <div class="ab" role="radiogroup" aria-label="Comparar">
+            <button type="button" role="radio" id="abBefore">Antes</button>
+            <button type="button" role="radio" id="abAfter" aria-checked="true">Después</button>
+          </div>
+          <p class="time" id="time">0:00</p>
+        </div>
+        <canvas id="wave" height="140" aria-label="Forma de onda: haz clic para ir a ese punto"></canvas>
+        <p class="hint">"Antes" suena al mismo volumen que el master, para que compares la mezcla y no el volumen. Tecla A para cambiar.</p>
+      </div>
+      <div class="downloads">
+        <button type="button" class="primary big" id="dlAll">Descargar todo (.zip)</button>
+        <div class="files" id="dlFiles"></div>
+      </div>
+      <details class="what" open>
+        <summary>Qué se le hizo a cada pista</summary>
+        <div class="table"><table id="report"><thead><tr><th>Pista</th><th>Rol</th><th>Ajuste de volumen</th><th>Ecualización</th><th>Compresión</th><th>Efectos y notas</th></tr></thead><tbody></tbody></table></div>
+        <p class="facts" id="facts"></p>
+      </details>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <p>Mezcla automática de Injustice Audio. Una canción al día por computadora.</p>
+</footer>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
