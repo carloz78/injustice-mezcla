@@ -1,7 +1,4 @@
-
- 
-  
-  // Mezcla completa en tres pasadas, una pista a la vez (así no se llena la memoria con canciones largas):
+// Mezcla completa en tres pasadas, una pista a la vez (así no se llena la memoria con canciones largas):
 // 1) escuchar: analizar cada pista y decidir su rol   2) mezclar: procesar, nivelar y sumar   3) entregar: stems finales en WAV
 import { INTENSITY, profile, applyCurve, planSections, tuneComp, allOn, KICK_SHARE, estimateBpm, FX, analyze, roleFromName, roleFromSound, planMix, processStem, checkStem, kickEnvelope, master, lufs, peak, encodeWav, GENRES, ROLES } from './engine.js';
 
