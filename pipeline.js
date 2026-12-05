@@ -1,6 +1,6 @@
 // Mezcla completa en tres pasadas, una pista a la vez (así no se llena la memoria con canciones largas):
 // 1) escuchar: analizar cada pista y decidir su rol   2) mezclar: procesar, nivelar y sumar   3) entregar: stems finales en WAV
-import { INTENSITY, profile, applyCurve, planSections, tuneComp, allOn, KICK_SHARE, estimateBpm, FX, analyze, roleFromName, roleFromSound, planMix, processStem, checkStem, kickEnvelope, master, lufs, peak, encodeWav, GENRES, ROLES } from './engine.js';
+import { lowEnvelope, alreadyDucked, INTENSITY, profile, applyCurve, planSections, tuneComp, allOn, KICK_SHARE, estimateBpm, FX, analyze, roleFromName, roleFromSound, planMix, processStem, checkStem, kickEnvelope, master, lufs, peak, encodeWav, GENRES, ROLES } from './engine.js';
 
 const undb = (d) => Math.pow(10, d / 20), dbOf = (g) => 20 * Math.log10(Math.max(g, 1e-12));
 const REF = -16;   // sonoridad de referencia de la pista ancla antes de dejar espacio libre
@@ -30,7 +30,7 @@ export async function runMix({ stems, getAudio, genre, intensity, analyses, fx =
     onProgress({ stage: 'escuchando', i, n });
     const { ch, sr: s } = await getAudio(i); sr = s; len = Math.max(len, ch[0].length);
     const a = analyses?.[i] || analyze(ch, sr);
-    info.push({ name: stems[i].name, role: stems[i].role, a, prof: profile(ch, sr) });
+    info.push({ name: stems[i].name, role: stems[i].role, a, prof: profile(ch, sr), lowEnv: stems[i].role === 'bass' ? lowEnvelope(ch, sr) : null });
     if (stems[i].role === 'kick') { const e = kickEnvelope(ch, sr); if (!kickEnv) kickEnv = e; else for (let k = 0; k < Math.min(e.length, kickEnv.length); k++) kickEnv[k] = Math.max(kickEnv[k], e[k]); }
   }
   const plan = planMix(info, genre, intensity, opts);
@@ -38,6 +38,8 @@ export async function runMix({ stems, getAudio, genre, intensity, analyses, fx =
   const bpm = estimateBpm(kickEnv);
   if (opts.comp) tuneComp(plan.plans, info, bpm, GENRES[genre] || GENRES.otro);
   const sec = opts.partes ? planSections(info, plan.plans, genre, INTENSITY[intensity] ?? 1) : null;   // el break queda abajo del drop
+  // si el bajo ya trae sidechain del productor (baja solo cuando pega el kick), no se le pone otro encima
+  plan.plans.forEach((p, i) => { if (p.role !== 'bass' || !p.duck) return; const d = alreadyDucked(info[i].lowEnv, kickEnv); if (d < -5) { p.duck = 0; p.notes.push(`ya venía con tu sidechain (${d.toFixed(0)} dB cuando pega el kick): no se le puso otro`); } });
   plan.plans.forEach((p, i) => { p.bpm = bpm; p.fx = fx.filter((f) => f.targets.includes(i)).map((f) => ({ type: f.type, amount: f.amount })); });
   // 2) procesar, revisar y nivelar
   const mix = [new Float32Array(len), new Float32Array(len)], raw = [new Float32Array(len), new Float32Array(len)];
@@ -73,6 +75,20 @@ export async function runMix({ stems, getAudio, genre, intensity, analyses, fx =
       for (let c = 0; c < 2; c++) { const x = kickKeep.ch[c]; for (let q = 0; q < x.length; q++) mix[c][q] += x[q] * dg; }
       r.gainDb += add; r.kickRaised = (r.kickRaised || 0) + add;
     }
+  }
+  // el bajo tampoco puede perder su peso: no queda más de 2.5 dB abajo de como lo tenías tú en la suma original
+  for (let i = 0; i < n; i++) {
+    const r = report[i]; if (r.role !== 'bass' || info[i].a.silent) continue;
+    const rawB = (await getAudio(i)).ch, beforeShare = lufs(rawB.length > 1 ? rawB : [rawB[0], rawB[0]], sr) - lufs(raw, sr);
+    const { ch: pb } = processStem(rawB, sr, r.plan, kickEnv, r.soften); if (sec) applyCurve(pb, sec.curve, sec.hop);
+    for (let it = 0; it < 3; it++) {
+      const g = undb(r.gainDb), b2 = pb.map((x) => { const y = new Float32Array(len); for (let q = 0; q < x.length; q++) y[q] = x[q] * g; return y; });
+      const share = lufs(b2.length > 1 ? b2 : [b2[0], b2[0]], sr) - lufs(mix, sr); if (share >= beforeShare - 2.5) break;
+      const add = Math.min(6, (beforeShare - 2.5 - share) * 1.2), dg = undb(r.gainDb + add) - g;
+      for (let c = 0; c < 2; c++) { const x = pb[Math.min(c, pb.length - 1)]; for (let q = 0; q < x.length; q++) mix[c][q] += x[q] * dg; }
+      r.gainDb += add; r.bassRaised = (r.bassRaised || 0) + add;
+    }
+    if (r.bassRaised) r.plan.notes.push(`se le regresó peso (+${r.bassRaised.toFixed(1)} dB) para que no quede más bajo que en tu mezcla`);
   }
   // espacio libre: la mezcla queda con picos en −6 dBFS (lista para masterizar). La misma ganancia va a cada stem,
   // así los stems sumados dan exactamente la mezcla.

@@ -25,7 +25,7 @@ export const ROLES = {
 // niveles: dB de sonoridad respecto a la pista ancla (0). duck: cuánto baja cada rol cuando pega el kick (0–1).
 const HARD_LEVELS = { kick: 0, bass: -8, snare: -7, hats: -14, perc: -12, drums: -2, vocal: -4.5, backvox: -10, lead: -5.5, pad: -11, keys: -9, guitar: -7, fx: -13, other: -9 };
 export const GENRES = {
-  gabber:   { name: 'Gabber / Hardcore',   hard: true,  anchor: ['kick', 'drums', 'vocal', 'lead'], lufs: -6,  levels: HARD_LEVELS, duck: { bass: .6, pad: .45, lead: .25, keys: .3, guitar: .25 } },
+  gabber:   { name: 'Gabber / Hardcore',   hard: true,  anchor: ['kick', 'drums', 'vocal', 'lead'], lufs: -6,  levels: HARD_LEVELS, duck: { bass: .4, pad: .45, lead: .25, keys: .3, guitar: .25 } },
   hardstyle:{ name: 'Hardstyle / Rawstyle', hard: true, anchor: ['kick', 'drums', 'vocal', 'lead'], lufs: -6.5, levels: { ...HARD_LEVELS, lead: -4.5, vocal: -4 }, duck: { bass: .55, pad: .45, lead: .3, keys: .3, guitar: .25 } },
   techno:   { name: 'Techno / Hard techno', hard: true,  anchor: ['kick', 'drums', 'vocal', 'lead'], lufs: -7,  levels: { kick: 0, bass: -5, snare: -7, hats: -11, perc: -9, drums: -1, vocal: -4, backvox: -10, lead: -6, pad: -9, keys: -8, guitar: -8, fx: -11, other: -8 }, duck: { bass: .45, pad: .3, lead: .1, keys: .15 } },
   edm:      { name: 'House / EDM',          hard: false, anchor: ['kick', 'drums', 'vocal', 'lead'], lufs: -7,  levels: { kick: 0, bass: -3.5, snare: -4, hats: -10, perc: -9, drums: -1, vocal: -1, backvox: -7, lead: -4, pad: -8, keys: -6, guitar: -7, fx: -11, other: -7 }, duck: { bass: .5, pad: .35, lead: .2, keys: .2 } },
@@ -235,6 +235,18 @@ export function kickEnvelope(ch, sr) {   // envolvente del kick (cada 1 ms) para
   if (mx > 0) for (let f = 0; f < n; f++) env[f] /= mx;
   return env;
 }
+export function lowEnvelope(ch, sr) {   // graves (< 150 Hz) cada 1 ms, para ver si el productor ya le puso sidechain al bajo
+  const hop = Math.max(1, Math.round(sr / 1000)), n = Math.floor(ch[0].length / hop), env = new Float32Array(n);
+  const low = Float32Array.from(ch[0]); if (ch[1]) for (let i = 0; i < low.length; i++) low[i] = (low[i] + ch[1][i]) * .5; runBiquad(low, biquad('lp', 150, sr));
+  for (let f = 0; f < n; f++) { let e = 0; for (let i = f * hop; i < (f + 1) * hop; i++) e += low[i] * low[i]; env[f] = e / hop; }
+  return env;
+}
+export function alreadyDucked(lowEnv, kickEnv) {   // dB de graves cuando pega el kick contra cuando no pega
+  if (!lowEnv || !kickEnv) return 0; let on = 0, nOn = 0, off = 0, nOff = 0;
+  for (let f = 0; f < Math.min(lowEnv.length, kickEnv.length); f++) { if (kickEnv[f] > .6) { on += lowEnv[f]; nOn++; } else if (kickEnv[f] < .2) { off += lowEnv[f]; nOff++; } }
+  if (nOn < 200 || nOff < 200 || off <= 0) return 0;
+  return 10 * Math.log10((on / nOn + 1e-12) / (off / nOff + 1e-12));
+}
 function duck(ch, sr, env, depth) {
   if (!env || depth <= 0) return; const hop = Math.max(1, Math.round(sr / 1000)); let g = 1; const atk = Math.exp(-1 / (sr * .002)), rel = Math.exp(-1 / (sr * .09));
   for (let i = 0; i < ch[0].length; i++) {
@@ -373,7 +385,7 @@ function planClashes(info, plans, G, k, anchorRole) {
       const pa = A.prof, pb = B.prof, T = Math.min(pa.T, pb.T), maxA = Math.max(...pa.spec);
       for (let b = 0; b < NB; b++) {
         if (PB[b] < 150) continue;                                   // los graves se resuelven con el ducking y el mono
-        if (A.role === 'kick' && B.role === 'bass' && PB[b] < 250) continue;
+        if (A.role === 'kick' && (B.role === 'bass' || pj.lowLives) && PB[b] < 250) continue;   // el peso del bajo no se toca aquí
         const w = Math.max(0, Math.min(1, 1 + (pa.spec[b] - maxA) / 15)); if (w <= 0) continue;   // solo bandas donde A tiene cuerpo
         let act = 0, hit = 0; const key = new Float32Array(T);
         for (let t = 0; t < T; t++) {
@@ -499,10 +511,20 @@ export function planMix(stems, genreKey, intensityKey, opts = allOn()) {
     if (G.hard && r === 'lead') p.hpf = 150;
     if (G.hard && r === 'hats') p.hpf = 400;
     if (protect) p.notes.push('kick protegido: sin filtros, sin compresión, sin saturación');
+    // si la pista trae graves de verdad (aunque se haya detectado como otra cosa), el filtro de graves no se los quita
+    if (p.hpf && !a.silent && r !== 'hats') {
+      const lowAll = a.bands[0] + a.bands[1], sp = s.prof && s.prof.spec, top = sp ? Math.max(...sp) : 0;
+      const lowLives = lowAll > .15 || (sp && Math.max(sp[0], sp[1]) > top - 10);
+      p.lowLives = lowLives;
+      if (lowLives && p.hpf > 30) { p.hpf = 30; p.notes.push('trae graves fuertes: no se le quitan (filtro solo abajo de 30 Hz)'); }
+    }
     // ecualización fija por rol
     const E = (type, f, gain, q = 1) => { if (Math.abs(gain * k) >= .2) p.eq.push({ type, f, gain: +(gain * k).toFixed(2), q }); };
     const adapt = opts.eq && s.prof && TARGET[r] && !a.silent;
-    if (adapt) { p.eq = adaptiveEq(s.prof.spec, r, p.hpf, k); if (p.eq.length) p.notes.push('ecualizada según cómo suena (comparada con una curva típica de su tipo)'); }
+    if (adapt) {   // con graves de verdad, la EQ no se los baja
+      p.eq = adaptiveEq(s.prof.spec, r, p.hpf, k).filter((e) => !(p.lowLives && e.f < 250 && e.gain < 0));
+      if (p.eq.length) p.notes.push('ecualizada según cómo suena (comparada con una curva típica de su tipo)');
+    }
     if (!adapt) {
       if (r === 'vocal') { E('peak', 3000, 2, .9); E('highshelf', 10000, 1.5, .7); }
       if (r === 'backvox') { E('peak', 250, -2, 1); E('highshelf', 10000, 1, .7); }
@@ -547,7 +569,8 @@ export function planMix(stems, genreKey, intensityKey, opts = allOn()) {
 // procesa una pista según su plan (en el lugar). Devuelve datos para revisar que no quedó peor.
 export function processStem(ch, sr, plan, kickEnv, soften = 1) {
   if (ch.length === 1) ch = [ch[0], Float32Array.from(ch[0])];
-  if (plan.hpf) { const c = biquad('hp', plan.hpf, sr, .7071); for (const x of ch) { runBiquad(x, c); runBiquad(x, c); } }
+  const hpf = plan.hpf && soften < 1 ? (soften < .4 ? 0 : Math.max(20, plan.hpf * soften)) : plan.hpf;   // si se perdieron graves, al repetir el filtro baja
+  if (hpf) { const c = biquad('hp', hpf, sr, .7071); for (const x of ch) { runBiquad(x, c); runBiquad(x, c); } }
   for (const e of plan.eq) { const c = biquad(e.type, e.f, sr, e.q, e.gain * soften); for (const x of ch) runBiquad(x, c); }
   if (plan.dyn && plan.dyn.length) dynEq(ch, sr, soften < 1 ? plan.dyn.map((d) => ({ ...d, depth: d.depth * soften })) : plan.dyn, plan.hop);
   if (plan.lev) applyCurve(ch, soften < 1 ? Array.from(plan.lev, (v) => v * soften) : plan.lev, plan.hop);
@@ -568,10 +591,8 @@ export function processStem(ch, sr, plan, kickEnv, soften = 1) {
 export function checkStem(before, after, role, hasFx = false) {
   const problems = [];
   if (!hasFx && before.crest - after.crest > 6 && before.crest > 4) problems.push('perdió dinámica');
-  if (role === 'kick' || role === 'bass') {
-    const lowB = before.bands[0] + before.bands[1], lowA = after.bands[0] + after.bands[1];
-    if (lowA < lowB * 0.63) problems.push('perdió graves');
-  }
+  const lowB = before.bands[0] + before.bands[1], lowA = after.bands[0] + after.bands[1];
+  if ((role === 'kick' || role === 'bass' || lowB > .15) && lowA < lowB * 0.7) problems.push('perdió graves');
   return problems;
 }
 

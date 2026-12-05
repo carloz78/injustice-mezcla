@@ -44,6 +44,7 @@ if (process.env.BREAK) {   // un break sin kick ni bajo en el 40–60 % de la ca
   for (const x of gens['05 Voz.wav']) for (let i = 0; i < N / 3; i++) x[i] *= .45;
   if (process.env.BREAK === 'fuerte') for (const x of gens['03 Lead.wav']) for (let i = Math.floor(N * .4); i < N * .6; i++) x[i] *= 4;   // un break donde el lead se dispara
 }
+if (process.env.MAL) { gens['02 Low Synth.wav'] = gens['02 Bajo.wav']; delete gens['02 Bajo.wav']; }   // un bajo con nombre que parece synth
 const OPTS = { choques: true, partes: true, eq: true, comp: true, voz: true, master: true }; for (const k of (process.env.OFF || '').split(',')) { if (k === 'todo') for (const x in OPTS) OPTS[x] = false; else if (k in OPTS) OPTS[k] = false; }
 const anon = process.env.ANON === '1';
 const stems = Object.keys(gens).map((name, i) => ({ name: anon ? `Audio ${i + 1}.wav` : name }));
@@ -79,4 +80,5 @@ console.log(`mezcla: ${mixL.toFixed(1)} LUFS, pico ${(20 * Math.log10(peak(res.m
 for (const r of res.report) console.log(`  ${r.name.padEnd(14)} ${r.role.padEnd(7)} nivel ${r.gainDb.toFixed(1).padStart(6)} dB  comp ${(-r.comp).toFixed(1)} dB  EQ ${r.plan.eq.map((e) => `${e.f}Hz ${e.gain > 0 ? '+' : ''}${e.gain}`).join(', ') || '-'}${r.plan.hpf ? `  HPF ${r.plan.hpf}` : ''}${r.plan.duck ? `  duck ${r.plan.duck}` : ''}${r.fixed.length ? '  CORREGIDO: ' + r.fixed.join(', ') : ''}`);
 if (process.env.WRITE) { fs.mkdirSync('test/out', { recursive: true }); const { encodeWav } = await import('../engine.js'); fs.writeFileSync('test/out/master.wav', Buffer.from(encodeWav(res.master, sr))); fs.writeFileSync('test/out/antes.wav', Buffer.from(encodeWav(res.before, sr))); }
 for (const r of res.report) if (r.plan.notes.length) console.log(`  · ${r.name}: ${r.plan.notes.join(' | ')}`);
+for (const r of res.report) if (r.plan.role === 'bass' || /Low|Bajo/.test(r.name)) console.log(`  bajo «${r.name}» como ${r.role}: graves antes ${((r.before.bands[0] + r.before.bands[1]) * 100).toFixed(0)}% → después ${((r.after.bands[0] + r.after.bands[1]) * 100).toFixed(0)}%, filtro ${r.plan.hpf} Hz, ducking ${r.plan.duck}`);
 console.log(`partes: corte en el break ${res.sectionCut?.toFixed?.(1) ?? 0} dB | pico real del master ${res.truePeakDb?.toFixed?.(2) ?? '-'} dBTP | notas master: ${res.notes.join(' | ') || '-'}`);

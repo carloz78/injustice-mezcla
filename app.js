@@ -442,14 +442,31 @@ function jsonp(url) {
 const norm = (t) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
 let refCands = [], refAt = 0, refBusy = false;
 async function findSong(q) {
-  const term = norm(q).replace(/\s+de\s+/g, ' ').replace(/\s+(by|ft|feat)\s+/g, ' ');
-  const url = (t) => `https://itunes.apple.com/search?term=${encodeURIComponent(t)}&media=music&entity=song&limit=15&country=mx`;
-  let list = ((await jsonp(url(term))).results || []).filter((r) => r.previewUrl);
-  if (!list.length && term !== norm(q)) list = ((await jsonp(url(norm(q)))).results || []).filter((r) => r.previewUrl);
-  const words = norm(q).split(' ').filter((w) => w.length > 1 && w !== 'de');
-  const score = (r) => { const t = norm(r.trackName), a = norm(r.artistName); let sc = 0; for (const w of words) { if (t.split(' ').includes(w)) sc += 2; else if (a.includes(w)) sc += 1.5; }
-    if (/remix|live|en vivo|karaoke|instrumental|cover|tribute|sped up|slowed/.test(t) && !/remix|live|vivo|instrumental|sped|slowed/.test(norm(q))) sc -= 3; return sc; };
-  return list.map((r, k) => ({ r, sc: score(r) - k * .01 })).sort((x, y) => y.sc - x.sc).map((x) => x.r);
+  // "canción de artista" (o "canción - artista", "canción by artista"): se separa para buscar la canción por su nombre exacto
+  const qn = norm(q.replace(/\s[-–—]\s/g, ' de ')), m = qn.match(/^(.*)\s(?:de|by|por)\s(?!.*\s(?:de|by|por)\s)(.*)$/), song = m ? m[1].trim() : qn, artist = m ? m[2].trim() : '';
+  const url = (t, extra = '', cc = 'mx') => `https://itunes.apple.com/search?term=${encodeURIComponent(t)}&media=music&entity=song&country=${cc}${extra}`;
+  const run = async (cc) => {
+    const qs = [url(`${song} ${artist}`.trim(), '&limit=50', cc)];
+    if (artist) qs.push(url(song, '&attribute=songTerm&limit=100', cc), url(artist, '&attribute=artistTerm&limit=200', cc));
+    const lists = await Promise.all(qs.map((u) => jsonp(u).then((d) => d.results || []).catch(() => [])));
+    const seen = new Map(); for (const l of lists) for (const r of l) if (r.trackId && !seen.has(r.trackId)) seen.set(r.trackId, r);
+    return [...seen.values()];
+  };
+  const sw = song.split(' ').filter((w) => w.length > 1), aw = artist.split(' ').filter((w) => w.length > 1);
+  const score = (r) => {
+    const t = norm(r.trackName || ''), a = norm(r.artistName || ''), tw = t.split(' ');
+    let sc = 0; for (const w of sw) if (tw.includes(w)) sc += 3; else if (!artist && a.includes(w)) sc += 1.5;
+    for (const w of aw) if (a.includes(w)) sc += 2;
+    if (t.replace(/\s*\(.*$/, '') === song) sc += 6;   // el nombre exacto de la canción
+    if (/remix|live|en vivo|karaoke|instrumental|cover|tribute|sped up|slowed/.test(t) && !/remix|live|vivo|instrumental|sped|slowed/.test(qn)) sc -= 4;
+    if (!r.previewUrl) sc -= 2;
+    return sc;
+  };
+  const best = (list) => list.map((r) => ({ r, sc: score(r) })).sort((x, y) => y.sc - x.sc);
+  let ranked = best(await run('mx'));
+  const full = (x) => x && sw.every((w) => norm(x.r.trackName || '').split(' ').includes(w));
+  if (!full(ranked[0])) { const us = best(await run('us')); if (full(us[0]) || !ranked.length) ranked = us; }   // si en México no aparece, se busca en el catálogo de EE. UU.
+  return ranked.map((x) => x.r);
 }
 $('refForm').onsubmit = async (e) => {
   e.preventDefault(); const q = $('refQ').value.trim(); if (!q) { $('refQ').focus(); return; } if (refBusy) return;
@@ -467,6 +484,7 @@ async function measureRef(arrayBuf) {
   return new Promise((resolve) => { onRef = resolve; worker.postMessage({ type: 'ref', ch, sr: 44100 }, ch.map((x) => x.buffer)); });
 }
 async function useRef(r) {
+  if (!r.previewUrl) { $('refNote').textContent = `Encontré «${r.trackName}» de ${r.artistName}, pero Apple no da un pedazo para escucharla. Súbela desde tu computadora y la mido completa.`; return; }
   $('refNote').textContent = `Escuchando «${r.trackName}» de ${r.artistName}…`;
   try {
     const res = await fetch(r.previewUrl); if (!res.ok) throw new Error();
